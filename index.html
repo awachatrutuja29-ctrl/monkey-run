@@ -1,0 +1,127 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Monkey Run — lightweight Temple-Run style runner</title>
+  <style>
+    html,body {height:100%;margin:0;font-family:system-ui,Segoe UI,Roboto,Arial}
+    #game {display:block;background: linear-gradient(#7ec8ff, #66c266); width:100vw;height:100vh}
+    .ui {position:absolute;left:16px;top:16px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+    .hint {position:absolute;right:16px;top:16px;color:#fff}
+    button {padding:8px 12px;border-radius:6px;border:none;background:#2b6;cursor:pointer}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="ui"><strong>Score:</strong> <span id="score">0</span></div>
+  <div class="hint">Controls: ↑ or Space = Jump, ↓ = Slide, ←/→ = Move lanes</div><script>
+// Monkey Run — single-file simple endless runner
+// Mechanics: 3 lanes, monkey auto-runs to the right; obstacles and bananas spawn from right and move left.
+// Controls: left/right to change lanes, up/space to jump, down to slide.
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = innerWidth;
+let H = canvas.height = innerHeight;
+
+window.addEventListener('resize', ()=>{ W = canvas.width = innerWidth; H = canvas.height = innerHeight; });
+
+// Game settings
+const lanes = 3;
+const laneY = i => H*0.65 - i*(H*0.13); // lane vertical positions (0 bottom, 2 top)
+const gravity = 0.9;
+
+let score = 0;
+let speed = 6; // world speed
+let gameOver = false;
+let highScore = 0;
+
+// Player (monkey)
+const player = {
+  lane: 1,
+  x: W*0.18,
+  y: laneY(1) - 70,
+  vy: 0,
+  w: 60,
+  h: 70,
+  onGround: true,
+  sliding: false,
+  slideTimer: 0
+};
+
+// Obstacles and collectibles
+let obstacles = [];
+let bananas = [];
+
+function resetGame(){
+  score = 0;
+  speed = 6;
+  gameOver = false;
+  obstacles = [];
+  bananas = [];
+  player.lane = 1;
+  player.x = W*0.18;
+  player.y = laneY(1) - player.h;
+  player.vy = 0;
+  player.onGround = true;
+  player.sliding = false;
+}
+
+// spawn timers
+let spawnTimer = 0;
+let bananaTimer = 0;
+
+function spawnObstacle(){
+  const lane = Math.floor(Math.random()*lanes);
+  const type = Math.random() < 0.6 ? 'rock' : 'log';
+  const h = type === 'log' ? 40 : 60;
+  obstacles.push({x: W + 80, lane, w: 60, h, passed:false, type});
+}
+
+function spawnBanana(){
+  const lane = Math.floor(Math.random()*lanes);
+  bananas.push({x: W + 80, lane, r: 14, collected:false});
+}
+
+// Input
+const keys = {};
+addEventListener('keydown', e=>{ keys[e.key] = true; handleKey(e.key); });
+addEventListener('keyup', e=>{ keys[e.key] = false; if(e.key === 'ArrowDown') player.sliding=false; });
+
+function handleKey(k){
+  if(gameOver){ if(k === 'Enter') resetGame(); return; }
+  if(k === 'ArrowLeft' || k === 'a'){
+    player.lane = Math.max(0, player.lane-1);
+  } else if(k === 'ArrowRight' || k === 'd'){
+    player.lane = Math.min(lanes-1, player.lane+1);
+  } else if(k === 'ArrowUp' || k === ' '){ // jump
+    if(player.onGround && !player.sliding){ player.vy = -16; player.onGround = false; }
+  } else if(k === 'ArrowDown' || k === 's'){
+    if(player.onGround){ player.sliding = true; player.slideTimer = 18; }
+  }
+}
+
+function update(){
+  if(gameOver) return;
+
+  // difficulty scaling
+  speed += 0.0008; // very slow increase
+  score += 0.1 + speed*0.01;
+  document.getElementById('score').innerText = Math.floor(score);
+
+  // spawn
+  spawnTimer -= 1;
+  bananaTimer -= 1;
+  if(spawnTimer <= 0){ spawnTimer = 80 - Math.min(50, Math.floor(score/20)); spawnObstacle(); }
+  if(bananaTimer <= 0){ bananaTimer = 200 - Math.min(120, Math.floor(score/10)); bananaTimer = Math.max(60, bananaTimer); spawnBanana(); }
+
+  // update player target y for lane
+  const targetY = laneY(player.lane) - (player.sliding ? player.h*0.5 : player.h);
+
+  // jump physics
+  if(!player.onGround){ player.vy += gravity; player.y += player.vy; }
+  // land check
+  const groundY = laneY(player.lane) - player.h;
+  if(player.y >= groundY){ player.y = groundY; player.vy = 0; player.onGround = true; }
